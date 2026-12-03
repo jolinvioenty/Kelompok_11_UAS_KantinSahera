@@ -7,15 +7,14 @@ import logoKantin from "../images/logo.png";
    - Akses data melalui objek `api` (GET, POST, PUT, DELETE).
    - Karena belum ada backend, `api` bekerja di atas Local Storage.*/
 
-// nama key di Local Storage untuk tiap jenis data
 export const STORAGE_KEYS = {
   produk: "saheraMenu",
   kategori: "saheraKategori",
   pesanan: "saheraPesanan",
+  pesan: "saheraPesanKontak",
   sesi: "saheraSession"
 };
 
-// ubah angka jadi format rupiah, contoh 25000 jadi Rp 25.000
 export const rupiah = (angka) =>
   new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -23,7 +22,6 @@ export const rupiah = (angka) =>
     maximumFractionDigits: 0
   }).format(Number(angka) || 0);
 
-// ubah tanggal (format ISO) jadi tulisan yang mudah dibaca; kalau kosong tampil '-'
 export const formatTanggal = (iso) => {
   const tanggal = iso ? new Date(iso) : null;
 
@@ -67,7 +65,6 @@ const produkDefault = [
   { id: 12, kategoriId: "minuman", nama: "Es Teh Tawar", harga: 3000 }
 ];
 
-// buat satu item pesanan dari id produk dan jumlah (untuk data contoh)
 const itemPesanan = (produkId, jumlah) => {
   const p = produkDefault.find((item) => item.id === produkId);
 
@@ -80,7 +77,6 @@ const itemPesanan = (produkId, jumlah) => {
   };
 };
 
-// data contoh pesanan (hanya dipakai kalau belum ada pesanan)
 const pesananDefault = [
   { id: "PSN-001", pelanggan: "Andi", wa: "-", catatan: "", tanggal: "2026-11-10T10:15:00+07:00", status: "Diproses", items: [itemPesanan(2, 1)], total: 25000 },
   { id: "PSN-002", pelanggan: "Budi", wa: "-", catatan: "", tanggal: "2026-11-10T11:40:00+07:00", status: "Selesai", items: [itemPesanan(9, 2)], total: 16000 },
@@ -91,7 +87,6 @@ const pesananDefault = [
 
 // ---------- Local Storage ----------
 
-// baca data dari Local Storage; kalau kosong atau error, pakai nilai fallback
 const bacaMentah = (key, fallback) => {
   try {
     const data = localStorage.getItem(key);
@@ -101,12 +96,10 @@ const bacaMentah = (key, fallback) => {
   }
 };
 
-// simpan data ke Local Storage dalam bentuk teks JSON
 const tulisMentah = (key, data) => {
   localStorage.setItem(key, JSON.stringify(data));
 };
 
-// buat salinan supaya data default tidak ikut berubah
 const salin = (data) => JSON.parse(JSON.stringify(data));
 
 // Membaca kategori + produk. Data produk versi lama (kategori berupa teks)
@@ -115,13 +108,11 @@ function bacaKatalog() {
   const kategoriMentah = bacaMentah(STORAGE_KEYS.kategori, null);
   const produkMentah = bacaMentah(STORAGE_KEYS.produk, null);
 
-  // kalau kategori belum ada di Local Storage, pakai data default
   let kategori =
     Array.isArray(kategoriMentah) && kategoriMentah.length > 0
       ? kategoriMentah
       : salin(kategoriDefault);
 
-  // sama untuk produk
   const produkAsal = Array.isArray(produkMentah)
     ? produkMentah
     : salin(produkDefault);
@@ -148,7 +139,6 @@ function bacaKatalog() {
     return { deskripsi: "", ...sisa, kategoriId: kat.id };
   });
 
-  // simpan kembali hanya kalau hasilnya berbeda dari yang tersimpan
   if (JSON.stringify(kategori) !== JSON.stringify(kategoriMentah)) {
     tulisMentah(STORAGE_KEYS.kategori, kategori);
   }
@@ -199,17 +189,30 @@ function bacaPesananLokal() {
   return pesanan;
 }
 
-// satu pintu untuk membaca data: pesanan, produk, atau kategori
 export function bacaLokal(resource) {
   if (resource === "pesanan") {
     return bacaPesananLokal();
   }
 
+  // Pesan dari form Kontak pelanggan (dibaca admin)
+  if (resource === "pesan") {
+    const daftar = bacaMentah(STORAGE_KEYS.pesan, []);
+    return Array.isArray(daftar) ? daftar : [];
+  }
+
   return bacaKatalog()[resource];
 }
 
-// buat id baru: PSN-001 dst untuk pesanan, angka berikutnya untuk produk, teks unik untuk kategori
 function buatId(resource, daftar) {
+  if (resource === "pesan") {
+    const terbesar = daftar.reduce(
+      (maks, p) => Math.max(maks, parseInt(String(p.id).replace(/\D/g, ""), 10) || 0),
+      0
+    );
+
+    return `MSG-${String(terbesar + 1).padStart(3, "0")}`;
+  }
+
   if (resource === "pesanan") {
     const terbesar = daftar.reduce(
       (maks, p) => Math.max(maks, parseInt(String(p.id).replace(/\D/g, ""), 10) || 0),
@@ -232,11 +235,13 @@ function ubahLokal(method, resource, id, data) {
   let hasil = data;
   let baru = daftar;
 
-  // POST = tambah, PUT = ubah, DELETE = hapus
   if (method === "POST") {
     hasil = { ...data, id: data.id ?? buatId(resource, daftar) };
-    // Pesanan terbaru ditaruh paling atas
-    baru = resource === "pesanan" ? [hasil, ...daftar] : [...daftar, hasil];
+    // Pesanan dan pesan kontak terbaru ditaruh paling atas
+    baru =
+      resource === "pesanan" || resource === "pesan"
+        ? [hasil, ...daftar]
+        : [...daftar, hasil];
   } else if (method === "PUT") {
     if (!daftar.some((item) => String(item.id) === String(id))) {
       throw new Error("Data tidak ditemukan.");
@@ -249,12 +254,10 @@ function ubahLokal(method, resource, id, data) {
     hasil = null;
   }
 
-  // simpan daftar terbaru ke Local Storage
   tulisMentah(STORAGE_KEYS[resource], baru);
   return hasil;
 }
 
-// meniru request ke server; sekarang masih ke Local Storage. Dibuat async supaya nanti mudah diganti fetch
 async function request(method, resource, { id, data } = {}) {
   try {
     if (method === "GET") {
@@ -271,7 +274,6 @@ async function request(method, resource, { id, data } = {}) {
   }
 }
 
-// objek api dipakai di komponen lain, contoh: api.get('produk')
 export const api = {
   get: (resource) => request("GET", resource),
   post: (resource, data) => request("POST", resource, { data }),
@@ -304,14 +306,12 @@ function Header() {
 }
 
 // Komponen Navbar
-function Navbar({ active, kategori, onNavigate, onLogout }) {
-  // pindah halaman, lalu gulir ke bagian (id) yang dituju
+function Navbar({ active, kategori, onNavigate, onLogout, onLogin, sudahLogin }) {
   function keBagian(event, halaman, idBagian) {
     event.preventDefault();
     onNavigate(halaman);
 
     if (idBagian) {
-      // ditunda sebentar supaya halaman baru sudah tampil sebelum digulir
       setTimeout(() => {
         const target = document.getElementById(idBagian);
 
@@ -362,15 +362,27 @@ function Navbar({ active, kategori, onNavigate, onLogout }) {
         📩 Kontak
       </a>
 
-      <a
-        href="#"
-        onClick={(e) => {
-          e.preventDefault();
-          onLogout();
-        }}
-      >
-        🚪 Logout
-      </a>
+      {sudahLogin ? (
+        <a
+          href="#"
+          onClick={(e) => {
+            e.preventDefault();
+            onLogout();
+          }}
+        >
+          🚪 Logout
+        </a>
+      ) : (
+        <a
+          href="#"
+          onClick={(e) => {
+            e.preventDefault();
+            onLogin();
+          }}
+        >
+          🔐 Login
+        </a>
+      )}
     </nav>
   );
 }
@@ -389,7 +401,6 @@ function Footer() {
 
 // Komponen Tabel Menu
 function MenuTable({ search, category, produk, kategori }) {
-  // nomor urut menu dibuat dari daftar asli, jadi tidak berubah saat difilter
   const nomor = useMemo(() => {
     const peta = {};
     produk.forEach((item, index) => {
@@ -398,7 +409,6 @@ function MenuTable({ search, category, produk, kategori }) {
     return peta;
   }, [produk]);
 
-  // menu yang cocok dengan kata pencarian dan kategori
   const filtered = useMemo(() => {
     const kata = search.toLowerCase();
 
@@ -425,13 +435,11 @@ function MenuTable({ search, category, produk, kategori }) {
       </thead>
 
       <tbody>
-        {/* tampil per kategori: baris judul kategori, lalu menu-menunya */}
         {kategori.map((kat) => {
           const rows = filtered.filter(
             (item) => item.kategoriId === kat.id
           );
 
-          // kategori yang tidak punya menu tidak ditampilkan
           if (rows.length === 0) {
             return null;
           }
@@ -458,7 +466,6 @@ function MenuTable({ search, category, produk, kategori }) {
           );
         })}
 
-        {/* pesan kalau tidak ada menu yang cocok */}
         {filtered.length === 0 && (
           <tr>
             <td colSpan="3" className="text-center">
@@ -473,14 +480,12 @@ function MenuTable({ search, category, produk, kategori }) {
 
 // Popup struk (modal) - tampil di halaman pelanggan setelah pesanan tersimpan
 function StrukModal({ pesanan, onTutup }) {
-  // tekan Esc untuk menutup struk; listener dilepas saat komponen hilang
   useEffect(() => {
     const tekan = (e) => e.key === "Escape" && onTutup();
     window.addEventListener("keydown", tekan);
     return () => window.removeEventListener("keydown", tekan);
   }, [onTutup]);
 
-  // createPortal: struk dirender langsung di <body>, di luar komponen induk
   return createPortal(
     <div className="struk-portal">
       <div
@@ -506,7 +511,6 @@ function StrukModal({ pesanan, onTutup }) {
             </div>
 
             <div className="modal-body">
-              {/* isi struk */}
               <div className="struk" id="strukCetak">
                 <div className="struk-kepala">
                   <img src={logoKantin} alt="Logo Kantin Sahera" />
@@ -535,7 +539,6 @@ function StrukModal({ pesanan, onTutup }) {
 
                 <hr className="struk-garis" />
 
-                {/* satu baris per menu yang dipesan */}
                 {pesanan.items.map((item, index) => (
                   <div className="struk-item" key={`${item.produkId}-${index}`}>
                     <div className="struk-item-nama">{item.nama}</div>
@@ -556,7 +559,6 @@ function StrukModal({ pesanan, onTutup }) {
                   <strong>{rupiah(pesanan.total)}</strong>
                 </div>
 
-                {/* catatan hanya tampil kalau diisi */}
                 {pesanan.catatan && (
                   <div className="struk-catatan">
                     <span>Catatan:</span> {pesanan.catatan}
@@ -597,7 +599,6 @@ function StrukModal({ pesanan, onTutup }) {
         </div>
       </div>
 
-      {/* latar gelap; klik di sini menutup struk */}
       <div className="modal-backdrop fade show" onClick={onTutup} />
     </div>,
     document.body
@@ -605,20 +606,16 @@ function StrukModal({ pesanan, onTutup }) {
 }
 
 // Komponen Form Pemesanan (multi-produk)
-function OrderForm({ produk, kategori }) {
-  // isi form pemesanan
+function OrderForm({ produk, kategori, sudahLogin, onLogin }) {
   const [nama, setNama] = useState("");
   const [wa, setWa] = useState("");
   const [catatan, setCatatan] = useState("");
   const [pilihKategori, setPilihKategori] = useState("semua");
   const [pilihProduk, setPilihProduk] = useState("");
-  // keranjang: daftar {produkId, jumlah}
   const [keranjang, setKeranjang] = useState([]);
-  // mengirim: tombol dinonaktifkan saat pesanan disimpan
   const [mengirim, setMengirim] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
-  // struk: data pesanan yang baru tersimpan (untuk popup)
   const [struk, setStruk] = useState(null);
 
   // Gabungkan keranjang dengan data produk terbaru
@@ -642,10 +639,8 @@ function OrderForm({ produk, kategori }) {
     [keranjang, produk]
   );
 
-  // total harga semua item di keranjang
   const total = baris.reduce((jumlah, item) => jumlah + item.subtotal, 0);
 
-  // tambah menu ke keranjang; kalau sudah ada, jumlahnya bertambah 1 (maksimal 99)
   function tambahProduk() {
     if (!pilihProduk) {
       alert("⚠️ Pilih menu terlebih dahulu, lalu tekan Tambah.");
@@ -667,7 +662,6 @@ function OrderForm({ produk, kategori }) {
     setPilihProduk("");
   }
 
-  // tombol + dan -: jumlah dijaga antara 1 sampai 99
   function ubahJumlah(produkId, selisih) {
     setKeranjang((prev) =>
       prev.map((k) =>
@@ -678,18 +672,20 @@ function OrderForm({ produk, kategori }) {
     );
   }
 
-  // hapus satu menu dari keranjang
   function hapusProduk(produkId) {
     setKeranjang((prev) =>
       prev.filter((k) => String(k.produkId) !== String(produkId))
     );
   }
 
-  // kirim pesanan: cek isian, simpan lewat api.post, lalu tampilkan struk
   async function kirimPesanan(event) {
     event.preventDefault();
 
-    // nama, nomor WA, dan minimal satu menu wajib diisi
+    if (!sudahLogin) {
+      onLogin();
+      return;
+    }
+
     if (!nama.trim() || !wa.trim() || baris.length === 0) {
       alert(
         "⚠️ Harap isi Nama, Nomor WA, dan pilih minimal satu Menu terlebih dahulu!"
@@ -725,7 +721,6 @@ function OrderForm({ produk, kategori }) {
     }
   }
 
-  // kalau satu kategori dipilih, hanya kategori itu yang tampil di daftar menu
   const kategoriTampil = kategori.filter(
     (kat) => pilihKategori === "semua" || kat.id === pilihKategori
   );
@@ -734,6 +729,17 @@ function OrderForm({ produk, kategori }) {
     <div className="form-section" id="pesan">
       <form className="form-card" onSubmit={kirimPesanan}>
         <h2>🛒 Form Pemesanan</h2>
+
+        {!sudahLogin && (
+          <div className="alert-error" role="alert">
+            🔒 Kamu harus login terlebih dahulu untuk memesan.
+          </div>
+        )}
+
+        <fieldset
+          disabled={!sudahLogin}
+          style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}
+        >
 
         <div className="form-group">
           <label htmlFor="namaPemesan">Nama Pemesan</label>
@@ -761,7 +767,6 @@ function OrderForm({ produk, kategori }) {
         <div className="form-group">
           <label htmlFor="menuPilihan">Pilih Menu</label>
 
-          {/* grid Bootstrap: 3 + 7 + 2 = 12 kolom di layar medium ke atas */}
           <div className="row g-2">
             <div className="col-12 col-md-3">
               <select
@@ -822,7 +827,6 @@ function OrderForm({ produk, kategori }) {
         <div className="form-group">
           <label>Daftar Pesanan</label>
 
-          {/* keranjang kosong atau berisi, tergantung jumlah menu */}
           {baris.length === 0 ? (
             <div className="keranjang-kosong">
               Belum ada menu yang dipilih.
@@ -892,11 +896,18 @@ function OrderForm({ produk, kategori }) {
           />
         </div>
 
-        <button type="submit" className="btn-submit" disabled={mengirim}>
-          {mengirim ? "⏳ Mengirim..." : "🛒 Kirim Pesanan"}
-        </button>
+        </fieldset>
 
-        {/* pesan error dan pesan sukses */}
+        {sudahLogin ? (
+          <button type="submit" className="btn-submit" disabled={mengirim}>
+            {mengirim ? "⏳ Mengirim..." : "🛒 Kirim Pesanan"}
+          </button>
+        ) : (
+          <button type="button" className="btn-submit" onClick={onLogin}>
+            🔐 Login untuk Memesan
+          </button>
+        )}
+
         {error && <div className="alert-error">⚠️ {error}</div>}
 
         {success && (
@@ -906,14 +917,13 @@ function OrderForm({ produk, kategori }) {
         )}
       </form>
 
-      {/* struk muncul setelah pesanan tersimpan */}
       {struk && <StrukModal pesanan={struk} onTutup={() => setStruk(null)} />}
     </div>
   );
 }
 
 // Halaman Utama
-function MenuPage({ produk, kategori, onNavigate, onLogout }) {
+function MenuPage({ produk, kategori, onNavigate, onLogout, onLogin, sudahLogin }) {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("semua");
 
@@ -930,9 +940,10 @@ function MenuPage({ produk, kategori, onNavigate, onLogout }) {
         kategori={kategori}
         onNavigate={onNavigate}
         onLogout={onLogout}
+        onLogin={onLogin}
+        sudahLogin={sudahLogin}
       />
 
-      {/* kiri: info kantin (aside), kanan: tabel menu (main) */}
       <div className="container">
         <aside>
           <h3>Tentang Kantin</h3>
@@ -1005,7 +1016,6 @@ function MenuPage({ produk, kategori, onNavigate, onLogout }) {
             pelengkap, dan minuman yang tersedia di Kantin Sahera:
           </p>
 
-          {/* kolom cari dan filter kategori */}
           <div className="filter-bar">
             <input
               className="form-control"
@@ -1051,8 +1061,12 @@ function MenuPage({ produk, kategori, onNavigate, onLogout }) {
         </main>
       </div>
 
-      {/* form pemesanan di bagian bawah halaman */}
-      <OrderForm produk={produk} kategori={kategori} />
+      <OrderForm
+        produk={produk}
+        kategori={kategori}
+        sudahLogin={sudahLogin}
+        onLogin={onLogin}
+      />
       <Footer />
     </>
   );
@@ -1069,8 +1083,8 @@ function ContactForm() {
   });
 
   const [success, setSuccess] = useState(false);
+  const [error, setError] = useState("");
 
-  // satu fungsi untuk mengubah semua field form; [field] = nama field yang dipilih
   function update(field, value) {
     setForm((prev) => ({
       ...prev,
@@ -1078,8 +1092,7 @@ function ContactForm() {
     }));
   }
 
-  // form kontak belum dikirim ke server: hanya cek isian lalu tampilkan pesan sukses
-  function kirimKontak(event) {
+  async function kirimKontak(event) {
     event.preventDefault();
 
     if (
@@ -1091,15 +1104,32 @@ function ContactForm() {
       return;
     }
 
-    setSuccess(true);
+    try {
+      // Pesan disimpan agar bisa dibaca admin di menu "Pesan Masuk"
+      await api.post("pesan", {
+        nama: form.nama.trim(),
+        email: form.email.trim(),
+        hp: form.hp.trim(),
+        subjek: form.subjek || "Lainnya",
+        pesan: form.pesan.trim(),
+        tanggal: new Date().toISOString(),
+        dibaca: false
+      });
 
-    setForm({
-      nama: "",
-      email: "",
-      hp: "",
-      subjek: "",
-      pesan: ""
-    });
+      setError("");
+      setSuccess(true);
+
+      setForm({
+        nama: "",
+        email: "",
+        hp: "",
+        subjek: "",
+        pesan: ""
+      });
+    } catch (err) {
+      setSuccess(false);
+      setError(err.message || "Pesan gagal dikirim. Silakan coba lagi.");
+    }
   }
 
   return (
@@ -1172,6 +1202,8 @@ function ContactForm() {
         📩 Kirim Pesan
       </button>
 
+      {error && <div className="alert-error">⚠️ {error}</div>}
+
       {success && (
         <div className="alert-success">
           ✅ Pesan berhasil dikirim! Kami akan membalas secepatnya.
@@ -1182,7 +1214,7 @@ function ContactForm() {
 }
 
 // Halaman Kontak
-function ContactPage({ kategori, onNavigate, onLogout }) {
+function ContactPage({ kategori, onNavigate, onLogout, onLogin, sudahLogin }) {
   return (
     <>
       <Header />
@@ -1191,6 +1223,8 @@ function ContactPage({ kategori, onNavigate, onLogout }) {
         kategori={kategori}
         onNavigate={onNavigate}
         onLogout={onLogout}
+        onLogin={onLogin}
+        sudahLogin={sudahLogin}
       />
 
       <a
@@ -1259,8 +1293,8 @@ function ContactPage({ kategori, onNavigate, onLogout }) {
 }
 
 // Menentukan halaman pelanggan yang ditampilkan (tanpa pindah file HTML)
-export default function App({ onLogout }) {
-  // halaman = 'main' (menu) atau 'kontak'
+export default function App({ sesi, onLogin, onLogout }) {
+  const sudahLogin = Boolean(sesi);
   const [halaman, setHalaman] = useState("main");
 
   // Produk & kategori dibaca dari Local Storage yang sama dengan admin
@@ -1285,12 +1319,13 @@ export default function App({ onLogout }) {
         : "Katalog Menu - Kantin Sahera Pak Kirno";
   }, [halaman]);
 
-  // tampilkan halaman kontak atau halaman menu sesuai state halaman
   return halaman === "kontak" ? (
     <ContactPage
       kategori={kategori}
       onNavigate={setHalaman}
       onLogout={onLogout}
+      onLogin={onLogin}
+      sudahLogin={sudahLogin}
     />
   ) : (
     <MenuPage
@@ -1298,6 +1333,8 @@ export default function App({ onLogout }) {
       kategori={kategori}
       onNavigate={setHalaman}
       onLogout={onLogout}
+      onLogin={onLogin}
+      sudahLogin={sudahLogin}
     />
   );
 }

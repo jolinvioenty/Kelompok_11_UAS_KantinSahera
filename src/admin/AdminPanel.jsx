@@ -7,7 +7,8 @@ const menuSidebar = [
   { id: "menu", label: "Data Menu", ikon: "bi-egg-fried" },
   { id: "tambah", label: "Tambah Produk", ikon: "bi-plus-circle" },
   { id: "kategori", label: "Kategori", ikon: "bi-tags" },
-  { id: "pesanan", label: "Data Pesanan", ikon: "bi-cart3" }
+  { id: "pesanan", label: "Data Pesanan", ikon: "bi-cart3" },
+  { id: "pesan", label: "Pesan Masuk", ikon: "bi-envelope" }
 ];
 
 const STATUS_PESANAN = ["Menunggu", "Diproses", "Selesai"];
@@ -21,21 +22,17 @@ const ringkasItem = (items) =>
 const jumlahItem = (items) =>
   items.reduce((total, item) => total + Number(item.jumlah), 0);
 
-// komponen utama dashboard admin; menerima data sesi dan fungsi logout dari Root
 export default function AdminPanel({ session, onLogout }) {
-  // state data: produk, kategori, dan pesanan
   const [produk, setProduk] = useState([]);
   const [kategori, setKategori] = useState([]);
   const [pesanan, setPesanan] = useState([]);
+  const [pesanKontak, setPesanKontak] = useState([]);
 
-  // loading = data sedang dimuat, proses = sedang simpan/hapus
   const [loading, setLoading] = useState(true);
   const [proses, setProses] = useState(false);
-  // error dan notif = pesan gagal / berhasil di bagian atas halaman
   const [error, setError] = useState("");
   const [notif, setNotif] = useState(null);
 
-  // halaman = menu sidebar yang sedang dibuka
   const [halaman, setHalaman] = useState("dashboard");
   const [dropdown, setDropdown] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -54,21 +51,26 @@ export default function AdminPanel({ session, onLogout }) {
   // Detail pesanan
   const [detailId, setDetailId] = useState(null);
 
+  // Detail pesan kontak
+  const [detailPesanId, setDetailPesanId] = useState(null);
+
   // GET: mengambil semua data dari API (Local Storage / backend)
   const muatData = useCallback(async () => {
     setLoading(true);
     setError("");
 
     try {
-      const [dataProduk, dataKategori, dataPesanan] = await Promise.all([
+      const [dataProduk, dataKategori, dataPesanan, dataPesan] = await Promise.all([
         api.get("produk"),
         api.get("kategori"),
-        api.get("pesanan")
+        api.get("pesanan"),
+        api.get("pesan")
       ]);
 
       setProduk(dataProduk);
       setKategori(dataKategori);
       setPesanan(dataPesanan);
+      setPesanKontak(dataPesan);
     } catch (err) {
       setError(err.message || "Data gagal dimuat.");
     } finally {
@@ -76,7 +78,6 @@ export default function AdminPanel({ session, onLogout }) {
     }
   }, []);
 
-  // ambil data sekali saat panel admin pertama dibuka
   useEffect(() => {
     muatData();
   }, [muatData]);
@@ -102,7 +103,6 @@ export default function AdminPanel({ session, onLogout }) {
     }
   }
 
-  // ubah daftar kategori jadi objek {id: kategori} supaya gampang dicari
   const kategoriMap = useMemo(() => {
     const peta = {};
     kategori.forEach((kat) => {
@@ -111,7 +111,6 @@ export default function AdminPanel({ session, onLogout }) {
     return peta;
   }, [kategori]);
 
-  // hasil pencarian menu; dihitung ulang hanya jika produk atau kata cari berubah
   const menuFiltered = useMemo(
     () =>
       produk.filter((item) =>
@@ -120,7 +119,6 @@ export default function AdminPanel({ session, onLogout }) {
     [produk, search]
   );
 
-  // angka-angka untuk kartu statistik di dashboard
   const menunggu = pesanan.filter(
     (item) => item.status === "Menunggu"
   ).length;
@@ -133,7 +131,6 @@ export default function AdminPanel({ session, onLogout }) {
     (item) => item.status !== "Selesai"
   ).length;
 
-  // pendapatan hanya dihitung dari pesanan yang sudah Selesai
   const pendapatan = selesai.reduce(
     (total, item) => total + Number(item.total),
     0
@@ -143,10 +140,11 @@ export default function AdminPanel({ session, onLogout }) {
     ? Math.round(pendapatan / selesai.length)
     : 0;
 
-  // pesanan yang sedang dibuka di modal detail
   const pesananDetail = pesanan.find((p) => p.id === detailId) || null;
 
-  // judul halaman mengikuti menu yang dipilih
+  const pesanDetail = pesanKontak.find((m) => m.id === detailPesanId) || null;
+  const belumDibaca = pesanKontak.filter((m) => !m.dibaca).length;
+
   const judul =
     halaman === "menu"
       ? "Data Menu"
@@ -156,9 +154,10 @@ export default function AdminPanel({ session, onLogout }) {
           ? "Kategori Produk"
           : halaman === "pesanan"
             ? "Data Pesanan"
-            : "Dashboard";
+            : halaman === "pesan"
+              ? "Pesan Masuk"
+              : "Dashboard";
 
-  // pindah halaman dan hapus pesan lama
   function pindahHalaman(tujuan) {
     setHalaman(tujuan);
     setSidebarOpen(false);
@@ -172,7 +171,6 @@ export default function AdminPanel({ session, onLogout }) {
   async function tambahProduk(event) {
     event.preventDefault();
 
-    // kalau kategori belum dipilih, pakai kategori pertama
     const kategoriId = formBaru.kategoriId || kategori[0]?.id;
 
     if (!formBaru.nama.trim() || Number(formBaru.harga) <= 0 || !kategoriId) {
@@ -187,7 +185,6 @@ export default function AdminPanel({ session, onLogout }) {
         deskripsi: formBaru.deskripsi.trim()
       });
 
-      // tampilkan produk baru di tabel tanpa muat ulang data
       setProduk((prev) => [...prev, baru]);
     }, "Produk berhasil ditambahkan dan langsung tampil di halaman pelanggan.");
 
@@ -204,7 +201,6 @@ export default function AdminPanel({ session, onLogout }) {
       return;
     }
 
-    // data lama dipertahankan, hanya field yang diedit yang diganti
     const lama = produk.find((item) => item.id === editId);
 
     const berhasil = await jalankan(async () => {
@@ -266,7 +262,6 @@ export default function AdminPanel({ session, onLogout }) {
       return;
     }
 
-    // nama kategori tidak boleh kembar (huruf besar/kecil dianggap sama)
     const kembar = kategori.some(
       (kat) =>
         kat.id !== editKategoriId &&
@@ -311,7 +306,6 @@ export default function AdminPanel({ session, onLogout }) {
 
   // DELETE: hapus kategori (ditolak jika masih dipakai produk)
   async function hapusKategori(kat) {
-    // hitung berapa produk yang masih memakai kategori ini
     const dipakai = produk.filter((item) => item.kategoriId === kat.id).length;
 
     if (dipakai > 0) {
@@ -344,12 +338,45 @@ export default function AdminPanel({ session, onLogout }) {
     });
   }
 
-  // onLogout dari Root: menghapus sesi lalu kembali ke halaman login
+  // ---------- PESAN KONTAK ----------
+
+  // PUT: tandai pesan sudah / belum dibaca
+  async function setDibaca(id, dibaca) {
+    const lama = pesanKontak.find((m) => m.id === id);
+
+    if (!lama || Boolean(lama.dibaca) === dibaca) {
+      return;
+    }
+
+    await jalankan(async () => {
+      const baru = await api.put("pesan", id, { ...lama, dibaca });
+      setPesanKontak((prev) => prev.map((m) => (m.id === id ? baru : m)));
+    });
+  }
+
+  // Buka detail dan otomatis tandai sudah dibaca
+  function bukaPesan(id) {
+    setDetailPesanId(id);
+    setDibaca(id, true);
+  }
+
+  // DELETE: hapus pesan
+  async function hapusPesan(id) {
+    if (!window.confirm("Yakin ingin menghapus pesan ini?")) {
+      return;
+    }
+
+    await jalankan(async () => {
+      await api.delete("pesan", id);
+      setPesanKontak((prev) => prev.filter((m) => m.id !== id));
+      setDetailPesanId((sekarang) => (sekarang === id ? null : sekarang));
+    }, "Pesan berhasil dihapus.");
+  }
+
   function logout() {
     onLogout();
   }
 
-  // ----- tampilan (JSX) -----
   return (
     <div
       className={`app-wrapper admin-sahera ${
@@ -408,7 +435,6 @@ export default function AdminPanel({ session, onLogout }) {
         </div>
 
         <div className="sidebar-wrapper">
-          {/* nama admin di sidebar */}
           <div className="admin-profile">
             <div className="admin-avatar">
               <i className="bi bi-person-fill" />
@@ -422,7 +448,6 @@ export default function AdminPanel({ session, onLogout }) {
             </div>
           </div>
 
-          {/* menu sidebar; submenu dibuat dari array menuSidebar dengan map() */}
           <nav className="mt-2">
             <ul className="nav sidebar-menu flex-column" role="menu">
               <li className="nav-header">MENU UTAMA</li>
@@ -451,7 +476,6 @@ export default function AdminPanel({ session, onLogout }) {
                   </p>
                 </button>
 
-                {/* submenu tampil kalau dropdown = true */}
                 {dropdown && (
                   <ul className="nav nav-treeview">
                     {menuSidebar.map((item) => (
@@ -463,7 +487,14 @@ export default function AdminPanel({ session, onLogout }) {
                           onClick={() => pindahHalaman(item.id)}
                         >
                           <i className={`nav-icon bi ${item.ikon}`} />
-                          <p>{item.label}</p>
+                          <p>
+                            {item.label}
+                            {item.id === "pesan" && belumDibaca > 0 && (
+                              <span className="badge text-bg-danger ms-2">
+                                {belumDibaca}
+                              </span>
+                            )}
+                          </p>
                         </button>
                       </li>
                     ))}
@@ -477,7 +508,6 @@ export default function AdminPanel({ session, onLogout }) {
 
       {/* KONTEN UTAMA */}
       <main className="app-main">
-        {/* judul halaman dan breadcrumb */}
         <div className="app-content-header">
           <div className="container-fluid">
             <div className="row">
@@ -497,7 +527,6 @@ export default function AdminPanel({ session, onLogout }) {
           </div>
         </div>
 
-        {/* isi halaman: yang tampil tergantung state halaman */}
         <div className="app-content">
           <div className="container-fluid">
 
@@ -593,7 +622,6 @@ export default function AdminPanel({ session, onLogout }) {
                       </div>
 
                       <div className="card-body">
-                        {/* grafik ini hanya gambar SVG (ilustrasi), bukan data asli */}
                         <div className="sales-chart">
                           <div className="sales-chart-labels">
                             <span>90</span>
@@ -651,7 +679,6 @@ export default function AdminPanel({ session, onLogout }) {
                               </linearGradient>
                             </defs>
 
-                            {/* garis bantu horizontal */}
                             {[30, 65, 100, 135, 170, 205, 240].map((y) => (
                               <line
                                 key={y}
@@ -664,7 +691,6 @@ export default function AdminPanel({ session, onLogout }) {
                               />
                             ))}
 
-                            {/* garis dan area hijau (pembanding) */}
                             <path
                               d="M20 95 C90 110 110 140 180 75 S300 35 370 100 S490 145 550 120 S640 135 680 170 L680 240 L20 240 Z"
                               fill="url(#salesGreen)"
@@ -677,7 +703,6 @@ export default function AdminPanel({ session, onLogout }) {
                               strokeWidth="3"
                             />
 
-                            {/* garis dan area biru (minggu ini) */}
                             <path
                               d="M20 205 C90 170 120 125 190 150 S290 240 350 205 S410 25 470 65 S550 230 600 175 S650 90 680 35 L680 240 L20 240 Z"
                               fill="url(#salesBlue)"
@@ -790,7 +815,6 @@ export default function AdminPanel({ session, onLogout }) {
                       </thead>
 
                       <tbody>
-                        {/* hanya 5 pesanan terbaru */}
                         {pesanan.slice(0, 5).map((p) => (
                           <tr key={p.id}>
                             <td>{p.id}</td>
@@ -844,7 +868,6 @@ export default function AdminPanel({ session, onLogout }) {
                   </div>
 
                   <div className="card-body table-responsive p-0">
-                    {/* komponen tabel yang sama dipakai juga di halaman Tambah Produk */}
                     <ProdukTable
                       items={menuFiltered}
                       kategoriMap={kategoriMap}
@@ -1047,7 +1070,6 @@ export default function AdminPanel({ session, onLogout }) {
                           {editKategoriId ? "Simpan Perubahan" : "Tambah Kategori"}
                         </button>
 
-                        {/* tombol Batal hanya muncul saat mode edit */}
                         {editKategoriId && (
                           <button
                             className="btn btn-secondary"
@@ -1116,6 +1138,40 @@ export default function AdminPanel({ session, onLogout }) {
 
                   <div className="card-footer text-secondary">
                     Jumlah pesanan: {pesanan.length}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* PESAN MASUK */}
+            {!loading && halaman === "pesan" && (
+              <>
+                <div className="admin-content-heading">
+                  <div>
+                    <h4>Pesan Masuk</h4>
+                    <p className="text-secondary">
+                      Pesan yang dikirim pelanggan lewat halaman Kontak.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="card admin-card">
+                  <div className="card-header">
+                    <h3 className="card-title">Daftar Pesan</h3>
+                  </div>
+
+                  <div className="card-body table-responsive p-0">
+                    <PesanTable
+                      pesan={pesanKontak}
+                      onBuka={bukaPesan}
+                      onDibaca={setDibaca}
+                      onHapus={hapusPesan}
+                      disabled={proses}
+                    />
+                  </div>
+
+                  <div className="card-footer text-secondary">
+                    Jumlah pesan: {pesanKontak.length} · Belum dibaca: {belumDibaca}
                   </div>
                 </div>
               </>
@@ -1235,6 +1291,71 @@ export default function AdminPanel({ session, onLogout }) {
         </div>
       )}
 
+      {/* MODAL DETAIL PESAN KONTAK */}
+      {pesanDetail && (
+        <div className="admin-modal-backdrop">
+          <div className="modal-dialog admin-modal admin-modal-lebar">
+            <div className="modal-content">
+              <div className="modal-header">
+                <h5 className="modal-title">Pesan {pesanDetail.id}</h5>
+
+                <button
+                  type="button"
+                  className="btn-close"
+                  onClick={() => setDetailPesanId(null)}
+                  aria-label="Tutup"
+                />
+              </div>
+
+              <div className="modal-body">
+                <dl className="detail-pesanan">
+                  <dt>Tanggal</dt>
+                  <dd>{formatTanggal(pesanDetail.tanggal)}</dd>
+
+                  <dt>Nama</dt>
+                  <dd>{pesanDetail.nama}</dd>
+
+                  <dt>Email</dt>
+                  <dd>
+                    <a href={`mailto:${pesanDetail.email}`}>{pesanDetail.email}</a>
+                  </dd>
+
+                  <dt>Nomor HP</dt>
+                  <dd>{pesanDetail.hp || "-"}</dd>
+
+                  <dt>Subjek</dt>
+                  <dd>{pesanDetail.subjek || "-"}</dd>
+                </dl>
+
+                <div className="border rounded p-3" style={{ whiteSpace: "pre-wrap" }}>
+                  {pesanDetail.pesan}
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-danger me-auto"
+                  onClick={() => hapusPesan(pesanDetail.id)}
+                  disabled={proses}
+                >
+                  <i className="bi bi-trash me-1" />
+                  Hapus
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setDetailPesanId(null)}
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL DETAIL PESANAN */}
       {pesananDetail && (
         <div className="admin-modal-backdrop">
@@ -1274,7 +1395,6 @@ export default function AdminPanel({ session, onLogout }) {
                         ubahStatus(pesananDetail.id, e.target.value)
                       }
                     >
-                      {/* pilihan status diambil dari array STATUS_PESANAN */}
                       {STATUS_PESANAN.map((status) => (
                         <option key={status}>{status}</option>
                       ))}
@@ -1353,7 +1473,6 @@ function KategoriTable({ kategori, produk, onEdit, onHapus, disabled }) {
 
       <tbody>
         {kategori.map((kat, index) => {
-          // jumlah produk yang memakai kategori ini
           const dipakai = produk.filter(
             (item) => item.kategoriId === kat.id
           ).length;
@@ -1387,11 +1506,89 @@ function KategoriTable({ kategori, produk, onEdit, onHapus, disabled }) {
           );
         })}
 
-        {/* pesan kalau data kosong */}
         {kategori.length === 0 && (
           <tr>
             <td colSpan="4" className="text-center py-4">
               Belum ada kategori.
+            </td>
+          </tr>
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+// KOMPONEN TABEL PESAN KONTAK (menerima data lewat props)
+function PesanTable({ pesan, onBuka, onDibaca, onHapus, disabled }) {
+  return (
+    <table className="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Tanggal</th>
+          <th>Pengirim</th>
+          <th>Subjek</th>
+          <th>Pesan</th>
+          <th>Status</th>
+          <th>Aksi</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        {pesan.map((m) => (
+          <tr key={m.id} className={m.dibaca ? "" : "fw-semibold"}>
+            <td>{m.id}</td>
+            <td className="text-nowrap">{formatTanggal(m.tanggal)}</td>
+            <td>
+              {m.nama}
+              <br />
+              <small className="text-secondary">{m.email}</small>
+            </td>
+            <td>{m.subjek || "-"}</td>
+            <td>
+              {m.pesan.length > 60 ? `${m.pesan.slice(0, 60)}…` : m.pesan}
+            </td>
+            <td>
+              <span className={`badge ${m.dibaca ? "text-bg-secondary" : "text-bg-warning"}`}>
+                {m.dibaca ? "Dibaca" : "Baru"}
+              </span>
+            </td>
+
+            <td className="text-nowrap">
+              <button
+                className="btn btn-sm btn-info me-1"
+                onClick={() => onBuka(m.id)}
+                title="Baca pesan"
+              >
+                <i className="bi bi-envelope-open me-1" />
+                Baca
+              </button>
+
+              <button
+                className="btn btn-sm btn-outline-secondary me-1"
+                onClick={() => onDibaca(m.id, !m.dibaca)}
+                disabled={disabled}
+                title={m.dibaca ? "Tandai belum dibaca" : "Tandai sudah dibaca"}
+              >
+                <i className={`bi ${m.dibaca ? "bi-envelope" : "bi-check2"}`} />
+              </button>
+
+              <button
+                className="btn btn-sm btn-danger"
+                onClick={() => onHapus(m.id)}
+                disabled={disabled}
+                title="Hapus"
+              >
+                <i className="bi bi-trash" />
+              </button>
+            </td>
+          </tr>
+        ))}
+
+        {pesan.length === 0 && (
+          <tr>
+            <td colSpan="7" className="text-center py-4">
+              Belum ada pesan masuk.
             </td>
           </tr>
         )}
@@ -1465,7 +1662,6 @@ function PesananTable({ pesanan, onUbahStatus, onDetail, disabled }) {
           </tr>
         ))}
 
-        {/* pesan kalau data kosong */}
         {pesanan.length === 0 && (
           <tr>
             <td colSpan="8" className="text-center py-4">
@@ -1529,7 +1725,6 @@ function ProdukTable({ items, kategoriMap, onEdit, onHapus, disabled }) {
           </tr>
         ))}
 
-        {/* pesan kalau data kosong */}
         {items.length === 0 && (
           <tr>
             <td colSpan="5" className="text-center py-4">
@@ -1543,7 +1738,6 @@ function ProdukTable({ items, kategoriMap, onEdit, onHapus, disabled }) {
 }
 
 // KOMPONEN KARTU STATISTIK
-// compact = true untuk angka panjang (rupiah) supaya font lebih kecil
 function StatBox({ color, icon, value, label, compact = false }) {
   return (
     <div className="col-xl-3 col-sm-6">
@@ -1570,7 +1764,6 @@ function StatBox({ color, icon, value, label, compact = false }) {
 
 // KOMPONEN STATUS PESANAN
 function StatusBadge({ status }) {
-  // warna badge: Selesai hijau, Diproses biru, selain itu kuning
   const cls =
     status === "Selesai"
       ? "text-bg-success"
